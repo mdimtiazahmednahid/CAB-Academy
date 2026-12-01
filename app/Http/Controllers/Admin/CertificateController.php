@@ -60,6 +60,7 @@ class CertificateController extends Controller
             'seal_bg_url' => Setting::getVal('certificate_seal_bg_url', '/images/certificate-gold-seal.png'),
             'trainer_signature_url' => Setting::getVal('certificate_trainer_signature_url', '/images/cert-official/sig-trainer.svg'),
             'governing_signature_url' => Setting::getVal('certificate_governing_signature_url', '/images/cert-official/sig-governing.svg'),
+            'signature_mode' => Setting::getVal('certificate_signature_mode', 'auto'),
             'id_label' => Setting::getVal('certificate_id_label', 'CERTIFICATE ID:'),
             'date_label' => Setting::getVal('certificate_date_label', 'DATE:'),
             'batch_label' => Setting::getVal('certificate_batch_label', 'BATCH:'),
@@ -190,6 +191,7 @@ class CertificateController extends Controller
             'certificate_governing_signature_file' => 'nullable|file|mimes:png,svg,jpg,jpeg,webp|max:2048',
             'certificate_trainer_signature_url' => 'nullable|string|max:500',
             'certificate_governing_signature_url' => 'nullable|string|max:500',
+            'certificate_signature_mode' => 'nullable|string|in:auto,upload',
             'certificate_template' => 'required|string|in:acs_signature,classic_navy,modern_emerald,crimson_prestige,minimalist_corporate',
         ]);
 
@@ -253,6 +255,7 @@ class CertificateController extends Controller
             'certificate_qr_width' => '19.8',
             'certificate_footer_bottom' => '6.2',
             'certificate_seal_size' => '14.8',
+            'certificate_signature_mode' => 'auto',
         ];
         foreach ($fontDefaults as $fontKey => $fontDefault) {
             if (empty($validated[$fontKey])) {
@@ -376,7 +379,57 @@ class CertificateController extends Controller
             'verification_hash' => hash('sha256', 'preview_' . time()),
         ];
 
-        return view('certificates.show', compact('certificate', 'course', 'user'));
+        return response()
+            ->view('certificates.show', compact('certificate', 'course', 'user'))
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    }
+
+    /**
+     * Persist drag-and-drop element layout offsets per certificate template.
+     */
+    public function saveLayout(Request $request)
+    {
+        $data = $request->validate([
+            'template' => 'required|string|in:acs_signature,classic_navy,modern_emerald,crimson_prestige,minimalist_corporate',
+            'offsets' => 'nullable|array',
+        ]);
+
+        $raw = Setting::getVal('certificate_drag_offsets', '{}');
+        $allOffsets = json_decode((string) $raw, true);
+        if (!is_array($allOffsets)) {
+            $allOffsets = [];
+        }
+
+        $cleanOffsets = [];
+        foreach (($data['offsets'] ?? []) as $key => $coords) {
+            if (!is_string($key) || !preg_match('/^[a-z0-9_]{1,40}$/', $key) || !is_array($coords)) {
+                continue;
+            }
+            $x = round((float) ($coords['x'] ?? 0), 2);
+            $y = round((float) ($coords['y'] ?? 0), 2);
+            $s = round((float) ($coords['s'] ?? 1), 2);
+            $x = max(-60, min(60, $x));
+            $y = max(-60, min(60, $y));
+            $s = max(0.5, min(2.0, $s));
+            if ($x !== 0.0 || $y !== 0.0 || abs($s - 1.0) >= 0.01) {
+                $cleanOffsets[$key] = ['x' => $x, 'y' => $y, 's' => $s];
+            }
+        }
+
+        if (empty($cleanOffsets)) {
+            unset($allOffsets[$data['template']]);
+        } else {
+            $allOffsets[$data['template']] = $cleanOffsets;
+        }
+
+        Setting::setVal('certificate_drag_offsets', json_encode($allOffsets), 'text', 'certificate');
+        \Illuminate\Support\Facades\Cache::forget('global_settings');
+
+        return response()->json([
+            'status' => 'ok',
+            'template' => $data['template'],
+            'offsets' => $cleanOffsets,
+        ]);
     }
 
     /**

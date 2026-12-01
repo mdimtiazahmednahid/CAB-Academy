@@ -141,4 +141,122 @@ class CertificateFontAndVerificationTest extends TestCase
         $response->assertSee('4 Weeks Live Cohort');
         $response->assertSee($certificate->certificate_number);
     }
+
+    public function test_admin_can_toggle_signature_mode_and_save_drag_layout_offsets(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $student = User::factory()->create(['role' => 'student']);
+        $course = Course::create([
+            'instructor_id' => $admin->id,
+            'title' => 'Global Freight Forwarding',
+            'slug' => 'global-freight-forwarding',
+            'description' => 'Logistics mastery.',
+            'price' => 0,
+            'is_free' => true,
+            'certificate_enabled' => true,
+            'is_published' => true,
+        ]);
+        $student->enrolledCourses()->attach($course->id);
+
+        // Default auto signature mode renders single-line unbroken cursive signature + Edit Layout button for admin
+        $defaultAdminRes = $this->actingAs($admin)->get(route('courses.certificate', [
+            'course' => $course->id,
+            'as_user' => $student->id,
+            'template' => 'classic_navy',
+        ]));
+        $defaultAdminRes->assertOk();
+        $defaultAdminRes->assertSee('acs-cert-sig-name', false);
+        $defaultAdminRes->assertSee('whitespace-nowrap', false);
+        $defaultAdminRes->assertSee('acsEditLayoutBtn', false);
+
+        // Student does not see Edit Layout button
+        $studentRes = $this->actingAs($student)->get(route('courses.certificate', ['course' => $course->id, 'template' => 'classic_navy']));
+        $studentRes->assertOk();
+        $studentRes->assertDontSee('acsEditLayoutBtn', false);
+
+        // Save drag-and-drop layout offsets + scale via AJAX endpoint
+        $layoutRes = $this->actingAs($admin)->postJson(route('admin.certificates.layout.save'), [
+            'template' => 'classic_navy',
+            'offsets' => [
+                'logo' => ['x' => 2.5, 'y' => -1.75, 's' => 1.25],
+            ],
+        ]);
+        $layoutRes->assertOk()->assertJsonPath('status', 'ok');
+
+        $updatedRes = $this->actingAs($student)->get(route('courses.certificate', ['course' => $course->id, 'template' => 'classic_navy']));
+        $updatedRes->assertOk();
+        $updatedRes->assertSee('translate(2.5cqw, -1.75cqw) scale(1.25)', false);
+        $updatedRes->assertSee('grid-template-columns: 23% 29% 18% 30%', false);
+        $updatedRes->assertSee('images/cert-official/bg-blue.jpg', false);
+        $updatedRes->assertSee('images/cert-official/acs-logo-circle.png', false);
+
+        // Switch signature mode to upload
+        $this->actingAs($admin)->post(route('admin.certificates.settings.update'), [
+            'certificate_institution_name' => 'ACS Academy',
+            'certificate_title' => 'CERTIFICATE',
+            'certificate_conferment_text' => 'Presented to',
+            'certificate_completion_text' => 'Completed.',
+            'certificate_primary_signatory_name' => 'Saidur Rahman',
+            'certificate_primary_signatory_title' => 'ACS GOVERNING BODY',
+            'certificate_template' => 'classic_navy',
+            'certificate_signature_mode' => 'upload',
+        ])->assertRedirect();
+
+        $uploadRes = $this->actingAs($student)->get(route('courses.certificate', ['course' => $course->id, 'template' => 'classic_navy']));
+        $uploadRes->assertOk();
+        $uploadRes->assertSee('sig-governing.svg', false);
+        $uploadRes->assertDontSee('class="acs-cert-sig-name', false);
+        $uploadRes->assertSee('ACS EXECUTIVE GOVORNING');
+        $uploadRes->assertDontSee('>Saidur Rahman<', false);
+    }
+
+    public function test_admin_can_issue_and_notify_all_students_without_course_completion(): void
+    {
+        \Illuminate\Support\Facades\Notification::fake();
+
+        $admin = User::factory()->create(['role' => 'admin']);
+        $enrolledStudent = User::factory()->create(['role' => 'student']);
+        $paidStudent = User::factory()->create(['role' => 'student']);
+        $course = Course::create([
+            'instructor_id' => $admin->id,
+            'title' => 'Supply Chain Risk Mastery',
+            'slug' => 'supply-chain-risk-mastery',
+            'description' => 'Executive cohort.',
+            'price' => 5000,
+            'is_free' => false,
+            'certificate_enabled' => false,
+            'is_published' => true,
+        ]);
+
+        $enrolledStudent->enrolledCourses()->attach($course->id);
+        \App\Models\Payment::create([
+            'user_id' => $paidStudent->id,
+            'course_id' => $course->id,
+            'amount' => 5000,
+            'payment_method' => 'bkash',
+            'sender_number' => '01700000000',
+            'transaction_id' => 'TRX-CERT-ALL-1',
+            'status' => 'verified',
+        ]);
+
+        // Course admin page shows both Release toggle and explicit Issue & Notify All button
+        $courseShowRes = $this->actingAs($admin)->get(route('admin.courses.show', $course));
+        $courseShowRes->assertOk();
+        $courseShowRes->assertSee('Certificates Locked (Click to Release)');
+        $courseShowRes->assertSee('Issue &amp; Notify All', false);
+
+        // Trigger explicit Issue & Notify All (no course completion required)
+        $issueAllRes = $this->actingAs($admin)->post(route('admin.courses.certificates.issue_all', $course));
+        $issueAllRes->assertRedirect();
+        $issueAllRes->assertSessionHas('success');
+
+        $this->assertTrue((bool) $course->fresh()->certificate_enabled);
+        $this->assertDatabaseHas('certificates', ['user_id' => $enrolledStudent->id, 'course_id' => $course->id]);
+        $this->assertDatabaseHas('certificates', ['user_id' => $paidStudent->id, 'course_id' => $course->id]);
+
+        \Illuminate\Support\Facades\Notification::assertSentTo(
+            [$enrolledStudent, $paidStudent],
+            \App\Notifications\CertificateIssuedNotification::class
+        );
+    }
 }

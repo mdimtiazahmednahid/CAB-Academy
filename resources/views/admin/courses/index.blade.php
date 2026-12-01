@@ -216,6 +216,14 @@
                                         </button>
                                     @endif
                                 </form>
+
+                                <!-- Explicit Issue & Notify All Students -->
+                                <form method="POST" action="{{ route('admin.courses.certificates.issue_all', $c) }}" onsubmit="return confirm('Issue certificates & send notifications to ALL enrolled/verified students of this course?');">
+                                    @csrf
+                                    <button type="submit" title="Issue certificates & notify all enrolled/verified students (no completion required)" class="text-[10px] text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-1 cursor-pointer">
+                                        <i class="fas fa-paper-plane text-[9px]"></i> Issue &amp; Notify All
+                                    </button>
+                                </form>
                             </div>
                         </td>
                         <td class="px-6 py-4 text-right whitespace-nowrap space-x-1.5">

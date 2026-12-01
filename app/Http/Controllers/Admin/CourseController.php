@@ -492,9 +492,17 @@ class CourseController extends Controller
 
     public function issueAllCertificates(Course $course)
     {
-        $students = $course->students()->get();
+        $enrolledStudents = $course->students()->get();
+        $paidUserIds = \App\Models\Payment::where('course_id', $course->id)
+            ->where('status', 'verified')
+            ->pluck('user_id');
+        $paidStudents = $paidUserIds->isNotEmpty()
+            ? User::whereIn('id', $paidUserIds)->get()
+            : collect();
+
+        $students = $enrolledStudents->merge($paidStudents)->unique('id')->values();
         if ($students->isEmpty()) {
-            return back()->with('error', 'No enrolled students found for this course.');
+            return back()->with('error', 'No enrolled or verified students found for this course.');
         }
 
         $course->update(['certificate_enabled' => true]);

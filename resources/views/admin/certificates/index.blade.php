@@ -495,6 +495,19 @@
                         </div>
                     </div>
 
+                    <!-- Signature Style Selector (Auto-Generated One-Line vs Uploaded Image) -->
+                    <div class="bg-white p-3.5 rounded-xl border border-slate-200/80 space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <label for="form_signature_mode" class="text-xs font-extrabold uppercase tracking-wider text-[#063b96]">Signature Type</label>
+                            <span class="text-[10px] font-semibold text-slate-500">Applies to all templates</span>
+                        </div>
+                        <select name="certificate_signature_mode" id="form_signature_mode" class="w-full text-xs font-semibold rounded-lg border-gray-300 focus:border-[#063b96] focus:ring-[#063b96] py-2 px-2.5 bg-white">
+                            @php $sigModeVal = old('certificate_signature_mode', $settings['signature_mode'] ?? 'auto'); @endphp
+                            <option value="auto" {{ $sigModeVal === 'auto' ? 'selected' : '' }}>Auto Signature from Name (Single Line, Unbroken)</option>
+                            <option value="upload" {{ $sigModeVal === 'upload' ? 'selected' : '' }}>Uploaded / Official Signature Image</option>
+                        </select>
+                    </div>
+
                     <!-- Typography, Font Families & Sizes (px) -->
                     <div class="bg-white p-3.5 rounded-xl border border-slate-200/80 space-y-3">
                         <div class="flex items-center justify-between gap-2">
@@ -1280,6 +1293,7 @@
         const bc = document.getElementById('form_body_color')?.value || '#1c2a4c';
         const cc = document.getElementById('form_course_color')?.value || '#003878';
         const mc = document.getElementById('form_meta_color')?.value || '#23bf70';
+        const sigMode = document.getElementById('form_signature_mode')?.value || 'auto';
         const layoutParams = [
             ['logo_top', 'form_logo_top', '1.5'],
             ['logo_width', 'form_logo_width', '34.5'],
@@ -1296,7 +1310,7 @@
             ['seal_size', 'form_seal_size', '14.8'],
         ].map(([param, id, def]) => `${param}=${encodeURIComponent(document.getElementById(id)?.value ?? def)}`).join('&');
         const baseUrl = "{{ route('admin.certificates.preview') }}";
-        const qs = `template=${encodeURIComponent(tmpl)}&subtitle=${encodeURIComponent(sub)}&title_font=${encodeURIComponent(tf)}&recipient_font=${encodeURIComponent(rf)}&course_font=${encodeURIComponent(cf)}&body_font=${encodeURIComponent(bf)}&title_font_size=${encodeURIComponent(tfs)}&recipient_font_size=${encodeURIComponent(rfs)}&course_font_size=${encodeURIComponent(cfs)}&body_font_size=${encodeURIComponent(bfs)}&meta_font_size=${encodeURIComponent(mfs)}&seal_font_size=${encodeURIComponent(sf)}&sidebar_color=${encodeURIComponent(sc)}&accent_color=${encodeURIComponent(ac)}&recipient_color=${encodeURIComponent(rc)}&title_color=${encodeURIComponent(tc)}&body_color=${encodeURIComponent(bc)}&course_color=${encodeURIComponent(cc)}&meta_color=${encodeURIComponent(mc)}&${layoutParams}`;
+        const qs = `template=${encodeURIComponent(tmpl)}&subtitle=${encodeURIComponent(sub)}&title_font=${encodeURIComponent(tf)}&recipient_font=${encodeURIComponent(rf)}&course_font=${encodeURIComponent(cf)}&body_font=${encodeURIComponent(bf)}&title_font_size=${encodeURIComponent(tfs)}&recipient_font_size=${encodeURIComponent(rfs)}&course_font_size=${encodeURIComponent(cfs)}&body_font_size=${encodeURIComponent(bfs)}&meta_font_size=${encodeURIComponent(mfs)}&seal_font_size=${encodeURIComponent(sf)}&sidebar_color=${encodeURIComponent(sc)}&accent_color=${encodeURIComponent(ac)}&recipient_color=${encodeURIComponent(rc)}&title_color=${encodeURIComponent(tc)}&body_color=${encodeURIComponent(bc)}&course_color=${encodeURIComponent(cc)}&meta_color=${encodeURIComponent(mc)}&signature_mode=${encodeURIComponent(sigMode)}&${layoutParams}`;
         printLinks.forEach(link => {
             link.href = `${baseUrl}?${qs}`;
         });
@@ -1363,6 +1377,8 @@
     });
 
     const resetFontBtn = document.getElementById('reset_font_sizes_btn');
+    const sigModeSelect = document.getElementById('form_signature_mode');
+    if (sigModeSelect) sigModeSelect.addEventListener('change', updatePreviewLinks);
     ['form_seal_font_size', 'form_meta_font_size', 'form_title_font_size', 'form_recipient_font_size', 'form_course_font_size', 'form_body_font_size', 'form_cert_subtitle', 'form_logo_top', 'form_logo_width', 'form_title_top', 'form_conferment_top', 'form_recipient_top', 'form_body_top', 'form_course_top', 'form_meta_top', 'form_meta_left', 'form_qr_top', 'form_qr_width', 'form_footer_bottom', 'form_seal_size'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.addEventListener('input', updatePreviewLinks);

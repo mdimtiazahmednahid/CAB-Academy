@@ -436,7 +436,12 @@ Route::prefix('admin')->middleware(['auth', \App\Http\Middleware\IsAdmin::class]
     // Certificates Management Hub & Template Customizer
     Route::get('/certificates', [App\Http\Controllers\Admin\CertificateController::class, 'index'])->name('admin.certificates.index');
     Route::post('/certificates/settings', [App\Http\Controllers\Admin\CertificateController::class, 'updateSettings'])->name('admin.certificates.settings.update');
+    Route::post('/certificates/layout', [App\Http\Controllers\Admin\CertificateController::class, 'saveLayout'])->name('admin.certificates.layout.save');
     Route::get('/certificates/preview', [App\Http\Controllers\Admin\CertificateController::class, 'preview'])->name('admin.certificates.preview');
+    Route::get('/clear-cache', function () {
+        \Illuminate\Support\Facades\Artisan::call('optimize:clear');
+        return back()->with('success', 'Server route, view, config, and application caches cleared successfully!');
+    })->name('admin.clear_cache');
     Route::post('/certificates/{certificate}/notify', [App\Http\Controllers\Admin\CertificateController::class, 'notifyStudent'])->name('admin.certificates.notify');
     Route::delete('/certificates/{certificate}', [App\Http\Controllers\Admin\CertificateController::class, 'destroy'])->name('admin.certificates.destroy');
 

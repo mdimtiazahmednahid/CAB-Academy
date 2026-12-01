@@ -34,6 +34,27 @@
     $governingSigUrl = trim((string) \App\Models\Setting::getVal('certificate_governing_signature_url', '/images/cert-official/sig-governing.svg'));
     $trainerSigSrc = $trainerSigUrl !== '' ? (str_starts_with($trainerSigUrl, 'http') ? $trainerSigUrl : asset(ltrim($trainerSigUrl, '/'))) : asset('images/cert-official/sig-trainer.svg');
     $governingSigSrc = $governingSigUrl !== '' ? (str_starts_with($governingSigUrl, 'http') ? $governingSigUrl : asset(ltrim($governingSigUrl, '/'))) : asset('images/cert-official/sig-governing.svg');
+    $signatureMode = ($isAdminPreview ? request('signature_mode') : null) ?: (\App\Models\Setting::getVal('certificate_signature_mode', 'auto') ?: 'auto');
+    $isAdminViewer = $isAdminPreview || (auth()->check() && ((method_exists(auth()->user(), 'isAdmin') && auth()->user()->isAdmin()) || (auth()->user()->role ?? null) === 'admin'));
+    $rawDragOffsets = \App\Models\Setting::where('key', 'certificate_drag_offsets')->value('value') ?: '{}';
+    $allDragOffsets = json_decode((string) $rawDragOffsets, true);
+    $tplDragOffsets = is_array($allDragOffsets[$template] ?? null) ? $allDragOffsets[$template] : [];
+    $dragStyle = function (string $key, string $extraTransform = '') use ($tplDragOffsets): string {
+        $dx = (float) ($tplDragOffsets[$key]['x'] ?? 0);
+        $dy = (float) ($tplDragOffsets[$key]['y'] ?? 0);
+        $sc = (float) ($tplDragOffsets[$key]['s'] ?? 1);
+        $parts = [];
+        if ($extraTransform !== '') $parts[] = $extraTransform;
+        if ($dx !== 0.0 || $dy !== 0.0) $parts[] = "translate({$dx}cqw, {$dy}cqw)";
+        if (abs($sc - 1.0) >= 0.01) $parts[] = "scale({$sc})";
+        return empty($parts) ? '' : 'transform: ' . implode(' ', $parts) . ';';
+    };
+    $dragAttrs = function (string $key) use ($tplDragOffsets): string {
+        $dx = (float) ($tplDragOffsets[$key]['x'] ?? 0);
+        $dy = (float) ($tplDragOffsets[$key]['y'] ?? 0);
+        $sc = (float) ($tplDragOffsets[$key]['s'] ?? 1);
+        return "data-drag-key=\"{$key}\" data-dx=\"{$dx}\" data-dy=\"{$dy}\" data-scale=\"{$sc}\"";
+    };
     $idLabel = \App\Models\Setting::getVal('certificate_id_label', 'CERTIFICATE ID:');
     $dateLabel = \App\Models\Setting::getVal('certificate_date_label', 'DATE:');
     $batchLabel = \App\Models\Setting::getVal('certificate_batch_label', 'BATCH:');
@@ -240,6 +261,48 @@
         .acs-portrait-cert {
             container-type: inline-size;
         }
+        .acs-edit-mode [data-drag-key] {
+            outline: 1.5px dashed rgba(245, 158, 11, 0.85);
+            outline-offset: 2px;
+            cursor: move !important;
+            touch-action: none;
+            user-select: none;
+            transition: outline-color 0.15s ease;
+        }
+        .acs-edit-mode [data-drag-key]:hover,
+        .acs-edit-mode [data-drag-key].acs-drag-selected {
+            outline: 1.5px solid #2563eb;
+            background-color: rgba(37, 99, 235, 0.05);
+            position: relative;
+        }
+        .acs-resize-handle {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            background: #ffffff;
+            border: 2px solid #2563eb;
+            border-radius: 9999px;
+            z-index: 60;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+        }
+        .acs-resize-handle[data-corner="nw"] { top: -5px; left: -5px; cursor: nwse-resize; }
+        .acs-resize-handle[data-corner="ne"] { top: -5px; right: -5px; cursor: nesw-resize; }
+        .acs-resize-handle[data-corner="sw"] { bottom: -5px; left: -5px; cursor: nesw-resize; }
+        .acs-resize-handle[data-corner="se"] { bottom: -5px; right: -5px; cursor: nwse-resize; }
+        .acs-snap-guide-v {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: 50%;
+            width: 1px;
+            border-left: 1.5px dashed #ec4899;
+            pointer-events: none;
+            z-index: 55;
+            display: none;
+        }
+        @media print {
+            .acs-resize-handle, .acs-snap-guide-v { display: none !important; }
+        }
 
         @page {
             size: {{ $template === 'acs_signature' ? 'A4 portrait' : 'A4 landscape' }};
@@ -287,30 +350,35 @@
             }
             @else
             .certificate-wrapper {
+                position: fixed !important;
+                inset: 0 !important;
+                top: 0 !important;
+                left: 0 !important;
+                right: 0 !important;
+                bottom: 0 !important;
                 box-shadow: none !important;
-                border: 7px solid {{ $theme['outer_border_hex'] }} !important;
+                border: 1.1cqw solid {{ $accentColor }} !important;
                 border-radius: 0 !important;
-                width: 297mm !important;
-                height: 210mm !important;
-                max-height: 210mm !important;
-                max-width: 297mm !important;
-                margin: 0 auto !important;
-                padding: 6mm !important;
+                width: 100vw !important;
+                height: 100vh !important;
+                max-height: none !important;
+                max-width: none !important;
+                aspect-ratio: auto !important;
+                margin: 0 !important;
+                padding: 2.4cqw !important;
                 box-sizing: border-box !important;
                 page-break-inside: avoid !important;
                 page-break-before: avoid !important;
                 page-break-after: avoid !important;
                 break-inside: avoid !important;
                 overflow: hidden !important;
-                display: flex !important;
-                flex-direction: column !important;
-                justify-content: center !important;
+                container-type: inline-size !important;
             }
             @endif
             .certificate-inner {
                 height: 100% !important;
                 max-height: 100% !important;
-                padding: {{ $template === 'acs_signature' ? '4mm 11mm' : '5mm 10mm' }} !important;
+                padding: {{ $template === 'acs_signature' ? '4mm 11mm' : '2.4cqw 3.0cqw' }} !important;
                 box-sizing: border-box !important;
                 display: flex !important;
                 flex-direction: column !important;
@@ -368,44 +436,6 @@
             .acs-sig-id {
                 font-size: 12.5px !important;
             }
-            .print-header {
-                margin-bottom: 2mm !important;
-            }
-            .print-header img:not(.acs-sig-logo) {
-                width: 44px !important;
-                height: 44px !important;
-            }
-            .print-header h1 {
-                font-size: 20px !important;
-                letter-spacing: 0.15em !important;
-            }
-            .print-honor-block {
-                margin-top: 1mm !important;
-                margin-bottom: 1mm !important;
-            }
-            .print-honor-block h2 {
-                font-size: 26px !important;
-            }
-            .print-honor-block h3 {
-                font-size: 15px !important;
-                margin-top: 1.5mm !important;
-            }
-            .print-honor-block p {
-                font-size: 11px !important;
-                line-height: 1.3 !important;
-            }
-            .print-footer-grid {
-                margin-top: 3mm !important;
-                padding-top: 2mm !important;
-            }
-            .print-seal {
-                width: 72px !important;
-                height: 72px !important;
-            }
-            .print-qr-note {
-                margin-top: 1mm !important;
-                font-size: 8px !important;
-            }
         }
     </style>
 </head>
@@ -443,6 +473,39 @@
                     </a>
                 @endforeach
             </div>
+
+            @if($isAdminViewer)
+                <button
+                    type="button"
+                    id="acsEditLayoutBtn"
+                    class="px-3 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
+                    title="Drag, align, and resize any certificate element"
+                >
+                    <i class="fas fa-arrows-alt"></i> <span>Edit Layout</span>
+                </button>
+                <div id="acsSizeControls" class="hidden items-center gap-1 bg-slate-800 border border-slate-700 rounded-xl px-2 py-1 text-xs text-white">
+                    <span id="acsSelectedLabel" class="text-[11px] font-bold text-amber-300 px-1">Select item</span>
+                    <button type="button" id="acsScaleDown" class="px-2 py-0.5 bg-slate-700 hover:bg-slate-600 rounded font-bold cursor-pointer" title="Decrease element size">−</button>
+                    <span id="acsScaleValue" class="text-[11px] font-mono px-1 min-w-[38px] text-center">100%</span>
+                    <button type="button" id="acsScaleUp" class="px-2 py-0.5 bg-slate-700 hover:bg-slate-600 rounded font-bold cursor-pointer" title="Increase element size">+</button>
+                    <button type="button" id="acsScaleReset" class="px-1.5 py-0.5 bg-slate-700 hover:bg-slate-600 rounded text-[10px] font-bold cursor-pointer" title="Reset element size to 100%">1:1</button>
+                </div>
+                <button
+                    type="button"
+                    id="acsSaveLayoutBtn"
+                    class="hidden px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
+                >
+                    <i class="fas fa-save"></i> <span>Save Layout</span>
+                </button>
+                <button
+                    type="button"
+                    id="acsResetLayoutBtn"
+                    class="hidden px-3 py-2 bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
+                    title="Reset all dragged positions and sizes back to default"
+                >
+                    <i class="fas fa-undo"></i> <span>Reset Alignment</span>
+                </button>
+            @endif
 
             <button 
                 onclick="window.print()" 
@@ -518,7 +581,7 @@
                         $sigCourseCqw = round($sigCourseBaseCqw * ($courseFontSize / 30), 2);
                         $recScale = $recipientFontSize / 32;
                     @endphp
-                    <div class="absolute left-0 right-0 flex justify-center" style="top: {{ $logoTopPct }}%;">
+                    <div class="absolute left-0 right-0 flex justify-center" {!! $dragAttrs('logo') !!} style="top: {{ $logoTopPct }}%; {{ $dragStyle('logo') }}">
                         <img src="{{ $topCrestLogo }}"
                              alt="{{ $institutionName }}"
                              class="object-contain border-0 bg-transparent"
@@ -527,20 +590,20 @@
 
                     <!-- 2. CERTIFICATE / SUBTITLE -->
                     <div class="absolute left-0 right-0 text-center px-[4%]" style="top: {{ $titleTopPct }}%;">
-                        <h1 class="font-bold uppercase m-0"
-                            style="font-family: {!! $titleFontCss !!}; color: {{ $titleColorHex }}; font-size: {{ $sigTitleCqw }}cqw; line-height: 1.02; letter-spacing: 0.02em;">
+                        <h1 class="font-bold uppercase m-0" {!! $dragAttrs('title') !!}
+                            style="font-family: {!! $titleFontCss !!}; color: {{ $titleColorHex }}; font-size: {{ $sigTitleCqw }}cqw; line-height: 1.02; letter-spacing: 0.02em; {{ $dragStyle('title') }}">
                             {{ $certTitle }}
                         </h1>
                         @if(!empty($certSubtitle))
-                            <p class="font-canva-sans font-bold uppercase m-0"
-                               style="color: {{ $titleColorHex }}; font-size: 2.8cqw; line-height: 1.2; letter-spacing: 0.04em; margin-top: 0.6%;">
+                            <p class="font-canva-sans font-bold uppercase m-0" {!! $dragAttrs('subtitle') !!}
+                               style="color: {{ $titleColorHex }}; font-size: 2.8cqw; line-height: 1.2; letter-spacing: 0.04em; margin-top: 0.6%; {{ $dragStyle('subtitle') }}">
                                 {{ $certSubtitle }}
                             </p>
                         @endif
                     </div>
 
                     <!-- 3. Conferment Text -->
-                    <div class="absolute left-0 right-0 text-center px-[4%]" style="top: {{ $confermentTopPct }}%;">
+                    <div class="absolute left-0 right-0 text-center px-[4%]" {!! $dragAttrs('conferment') !!} style="top: {{ $confermentTopPct }}%; {{ $dragStyle('conferment') }}">
                         <p class="font-bold m-0"
                            style="font-family: {!! $bodyFontCss !!}; color: {{ $bodyColorHex }}; font-size: 3.1cqw; line-height: 1.2;">
                             {{ $confermentText }}
@@ -559,7 +622,7 @@
                         };
                         $recipientCqw = round($baseRecCqw * $recScale, 2) . 'cqw';
                     @endphp
-                    <div class="absolute left-0 right-0 flex flex-col items-center text-center px-[6%]" style="top: {{ $recipientTopPct }}%;">
+                    <div class="absolute left-0 right-0 flex flex-col items-center text-center px-[6%]" {!! $dragAttrs('recipient') !!} style="top: {{ $recipientTopPct }}%; {{ $dragStyle('recipient') }}">
                         <div class="acs-cert-recipient-name whitespace-nowrap inline-block max-w-full"
                              data-base-cqw="{{ $recipientCqw }}"
                              style="font-family: {!! $recipientFontCss !!}; color: {{ $recipientColor }}; font-size: {{ $recipientCqw }}; line-height: 1.12;">
@@ -569,7 +632,7 @@
                     </div>
 
                     <!-- 5. Participation Body Text -->
-                    <div class="absolute left-0 right-0 flex justify-center text-center" style="top: {{ $bodyTopPct }}%;">
+                    <div class="absolute left-0 right-0 flex justify-center text-center" {!! $dragAttrs('body') !!} style="top: {{ $bodyTopPct }}%; {{ $dragStyle('body') }}">
                         <p class="font-normal m-0"
                            style="font-family: {!! $bodyFontCss !!}; color: {{ $bodyColorHex }}; font-size: {{ $sigBodyCqw }}cqw; line-height: 1.42; max-width: 86%;">
                             {{ $completionText }}
@@ -577,7 +640,7 @@
                     </div>
 
                     <!-- 6. Course Title (Admin-Configurable Font, Size & Color) -->
-                    <div class="absolute left-0 right-0 text-center" style="top: {{ $courseTopPct }}%; padding: 0 3.5%;">
+                    <div class="absolute left-0 right-0 text-center" {!! $dragAttrs('course') !!} style="top: {{ $courseTopPct }}%; padding: 0 3.5%; {{ $dragStyle('course') }}">
                         <h2 class="font-normal uppercase m-0"
                             style="font-family: {!! $courseFontCss !!}; color: {{ $courseColorHex }}; font-size: {{ $sigCourseCqw }}cqw; line-height: 1.16; letter-spacing: 0.015em;">
                             &ldquo;{{ mb_strtoupper($course->title) }}&rdquo;
@@ -585,8 +648,8 @@
                     </div>
 
                     <!-- 7. Certificate ID & Date (Admin-Configurable Meta Color & Labels) -->
-                    <div class="absolute text-left font-roboto-bold"
-                         style="top: {{ $metaTopPct }}%; left: {{ $metaLeftPct }}%; right: 4%; color: {{ $metaColorHex }}; font-size: {{ $sigMetaCqw }}cqw; line-height: 1.38;">
+                    <div class="absolute text-left font-roboto-bold" {!! $dragAttrs('meta') !!}
+                         style="top: {{ $metaTopPct }}%; left: {{ $metaLeftPct }}%; right: 4%; color: {{ $metaColorHex }}; font-size: {{ $sigMetaCqw }}cqw; line-height: 1.38; {{ $dragStyle('meta') }}">
                         @if(!empty($course->batch) && $course->show_batch)
                             <div class="uppercase">{{ $batchLabel }} {{ $course->batch }}</div>
                         @endif
@@ -600,11 +663,18 @@
 
                         @if($showSecondary)
                         <!-- Left Column: Secondary Signatory -->
-                        <div style="display: flex; flex-direction: column; align-items: center; text-align: center; padding-bottom: 1.5cqw;">
-                            <div style="height: 10.5cqw; width: 100%; display: flex; align-items: flex-end; justify-content: center; margin-bottom: 0.8cqw;">
-                                <img src="{{ $trainerSigSrc }}"
-                                     alt="{{ $secondarySignatoryTitle }}"
-                                     style="max-width: 78%; max-height: 10.2cqw; width: auto; height: auto; object-fit: contain;">
+                        <div {!! $dragAttrs('sig_secondary') !!} style="display: flex; flex-direction: column; align-items: center; text-align: center; padding-bottom: 1.5cqw; {{ $dragStyle('sig_secondary') }}">
+                            <div style="height: 10.5cqw; width: 100%; display: flex; align-items: flex-end; justify-content: center; margin-bottom: 0.8cqw; overflow: hidden;">
+                                @if($signatureMode === 'upload')
+                                    <img src="{{ $trainerSigSrc }}"
+                                         alt="{{ $secondarySignatoryTitle }}"
+                                         style="max-width: 78%; max-height: 10.2cqw; width: auto; height: auto; object-fit: contain;">
+                                @else
+                                    <span class="acs-cert-sig-name whitespace-nowrap inline-block max-w-full"
+                                          style="font-family: 'Great Vibes', 'Alex Brush', cursive; color: #1c2a4c; font-size: 6.0cqw; line-height: 1.05; padding: 0 0.4cqw;">
+                                        {{ $secondarySignatoryName }}
+                                    </span>
+                                @endif
                             </div>
                             <div style="width: 84%; height: 0.22cqw; background-color: {{ $accentColor }};"></div>
                             <span class="font-normal uppercase"
@@ -621,7 +691,7 @@
                         <!-- Center Column: Exact Gold Seal with Red Ribbon + Seal Logo & Curved Text -->
                         <div style="display: flex; align-items: flex-end; justify-content: center;">
                             @if($showSeal)
-                                <div style="position: relative; width: {{ $sealSizeCqw }}cqw; margin: 0 auto;">
+                                <div {!! $dragAttrs('seal') !!} style="position: relative; width: {{ $sealSizeCqw }}cqw; margin: 0 auto; {{ $dragStyle('seal') }}">
                                     <img src="{{ asset('images/cert-official/gold-seal.png') }}"
                                          alt="Official ACS Seal"
                                          style="width: 100%; height: auto; object-fit: contain; display: block;">
@@ -651,11 +721,18 @@
                         </div>
 
                         <!-- Right Column: Primary Governing Signatory -->
-                        <div style="display: flex; flex-direction: column; align-items: center; text-align: center; padding-bottom: 1.5cqw;">
-                            <div style="height: 10.5cqw; width: 100%; display: flex; align-items: flex-end; justify-content: center; margin-bottom: 0.8cqw;">
-                                <img src="{{ $governingSigSrc }}"
-                                     alt="{{ $primarySignatoryTitle }}"
-                                     style="max-width: 78%; max-height: 10.5cqw; width: auto; height: auto; object-fit: contain;">
+                        <div {!! $dragAttrs('sig_primary') !!} style="display: flex; flex-direction: column; align-items: center; text-align: center; padding-bottom: 1.5cqw; {{ $dragStyle('sig_primary') }}">
+                            <div style="height: 10.5cqw; width: 100%; display: flex; align-items: flex-end; justify-content: center; margin-bottom: 0.8cqw; overflow: hidden;">
+                                @if($signatureMode === 'upload')
+                                    <img src="{{ $governingSigSrc }}"
+                                         alt="{{ $primarySignatoryTitle }}"
+                                         style="max-width: 78%; max-height: 10.5cqw; width: auto; height: auto; object-fit: contain;">
+                                @else
+                                    <span class="acs-cert-sig-name whitespace-nowrap inline-block max-w-full"
+                                          style="font-family: 'Great Vibes', 'Alex Brush', cursive; color: #1c2a4c; font-size: 6.0cqw; line-height: 1.05; padding: 0 0.4cqw;">
+                                        {{ $primarySignatoryName }}
+                                    </span>
+                                @endif
                             </div>
                             <div style="width: 88%; height: 0.22cqw; background-color: {{ $accentColor }};"></div>
                             <span class="font-normal uppercase"
@@ -675,8 +752,9 @@
             <!-- Left Edge White QR Code Box (Overlapping Blue Sidebar + Gold Border, Exact PDF Position) -->
             @if($showQrCode)
                 <a href="{{ $verifyUrl }}" target="_blank" title="Verify Certificate Authenticity"
+                   {!! $dragAttrs('qr') !!}
                    class="absolute left-0 bg-white z-20 flex items-center justify-center"
-                   style="top: {{ $qrTopPct }}%; width: {{ $qrWidthPct }}%; aspect-ratio: 1 / 1; padding: 0.45%;">
+                   style="top: {{ $qrTopPct }}%; width: {{ $qrWidthPct }}%; aspect-ratio: 1 / 1; padding: 0.45%; {{ $dragStyle('qr') }}">
                     {!! \App\Support\QrCodeGenerator::svg($verifyUrl, '#000000', '#ffffff', 0) !!}
                 </a>
             @endif
@@ -685,198 +763,263 @@
         <!-- ========================================================================= -->
         <!-- PREVIOUS 4 TEMPLATES PRESERVED (classic_navy, modern_emerald, etc.)       -->
         <!-- ========================================================================= -->
-        <div class="certificate-wrapper w-full max-w-5xl bg-[#fffdf9] rounded-3xl p-3 sm:p-8 shadow-2xl border-[10px] sm:border-[12px] {{ $theme['outer_border'] }} relative overflow-hidden"
-             style="border-color: {{ $accentColor }};">
+        <div class="certificate-wrapper w-full bg-[#fffdf9] shadow-2xl {{ $theme['outer_border'] }} relative overflow-hidden mx-auto"
+             style="max-width: 1024px; aspect-ratio: 297 / 210; container-type: inline-size; border-style: solid; border-width: 1.15cqw; border-color: {{ $accentColor }}; border-radius: 2.2cqw; padding: 2.8cqw;">
             
             <!-- Ornate Inner Guilloche Border -->
-            <div class="certificate-inner border-2 {{ $theme['inner_border'] }} p-4 sm:p-8 rounded-xl relative bg-gradient-to-b {{ $theme['bg_gradient'] }}">
-                
-                <!-- Corner Decorative Badges -->
-                <div class="absolute top-2 left-2 {{ $theme['badge_color'] }} text-lg sm:text-xl opacity-70"><i class="fas {{ $theme['badge_icon'] }}"></i></div>
-                <div class="absolute top-2 right-2 {{ $theme['badge_color'] }} text-lg sm:text-xl opacity-70"><i class="fas {{ $theme['badge_icon'] }}"></i></div>
-                <div class="absolute bottom-2 left-2 {{ $theme['badge_color'] }} text-lg sm:text-xl opacity-70"><i class="fas {{ $theme['badge_icon'] }}"></i></div>
-                <div class="absolute bottom-2 right-2 {{ $theme['badge_color'] }} text-lg sm:text-xl opacity-70"><i class="fas {{ $theme['badge_icon'] }}"></i></div>
+            <div class="certificate-inner border-2 {{ $theme['inner_border'] }} relative overflow-hidden bg-gradient-to-b {{ $theme['bg_gradient'] }}"
+                 style="height: 100%; padding: 2.2cqw 2.8cqw; border-radius: 1.2cqw; display: flex; flex-direction: column; justify-content: space-between;">
+                <!-- ACS Official Geometric Background Texture -->
+                <img src="{{ asset('images/cert-official/bg-blue.jpg') }}"
+                     alt=""
+                     class="pointer-events-none absolute inset-0 w-full h-full object-cover z-0"
+                     style="opacity: 0.22;">
+
+                <!-- Center Faint Circular ACS Watermark -->
+                @if($showWatermark)
+                    <div class="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+                        <img src="{{ asset('images/cert-official/acs-logo-circle.png') }}"
+                             alt=""
+                             class="h-auto object-contain"
+                             style="width: 44%; opacity: 0.12;">
+                    </div>
+                @endif
+
+                <!-- Corner Decorative Badges (Equal 0.9cqw Gap from Inner Border) -->
+                <div class="absolute {{ $theme['badge_color'] }} opacity-65 z-10 pointer-events-none" style="top: 0.9cqw; left: 0.9cqw; font-size: 1.35cqw; line-height: 1;"><i class="fas {{ $theme['badge_icon'] }}"></i></div>
+                <div class="absolute {{ $theme['badge_color'] }} opacity-65 z-10 pointer-events-none" style="top: 0.9cqw; right: 0.9cqw; font-size: 1.35cqw; line-height: 1;"><i class="fas {{ $theme['badge_icon'] }}"></i></div>
+                <div class="absolute {{ $theme['badge_color'] }} opacity-65 z-10 pointer-events-none" style="bottom: 0.9cqw; left: 0.9cqw; font-size: 1.35cqw; line-height: 1;"><i class="fas {{ $theme['badge_icon'] }}"></i></div>
+                <div class="absolute {{ $theme['badge_color'] }} opacity-65 z-10 pointer-events-none" style="bottom: 0.9cqw; right: 0.9cqw; font-size: 1.35cqw; line-height: 1;"><i class="fas {{ $theme['badge_icon'] }}"></i></div>
+
+                <div class="relative z-10 flex flex-col justify-between" style="height: 100%;">
 
                 <!-- Header: Institute Crest & Logo -->
-                <div class="text-center mb-3 sm:mb-5 print-header">
-                    <div class="inline-flex items-center justify-center gap-2 mb-1 sm:mb-2">
-                        <img src="{{ $certGoldLogo }}" alt="{{ $institutionName }} Crest" class="w-16 h-16 sm:w-24 sm:h-24 object-contain" onerror="this.onerror=null;this.src='{{ asset('images/logo.png') }}';">
+                <div class="text-center print-header" style="margin-bottom: 0.6cqw;">
+                    <div class="inline-flex items-center justify-center" {!! $dragAttrs('logo') !!} style="margin-bottom: 0.5cqw; {{ $dragStyle('logo') }}">
+                        <img src="{{ $certGoldLogo }}" alt="{{ $institutionName }} Crest" class="object-contain border-0 bg-transparent" style="width: 12.2cqw; height: 10.5cqw;" onerror="this.onerror=null;this.src='{{ asset('images/logo.png') }}';">
                     </div>
                     <!-- Institution Name (Configurable) -->
-                    <h1 class="font-cinzel text-xl sm:text-3xl lg:text-4xl font-black tracking-widest {{ $theme['inst_color'] }} uppercase">
+                    <h1 class="font-cinzel font-black tracking-widest {{ $theme['inst_color'] }} uppercase m-0" {!! $dragAttrs('inst_name') !!} style="font-size: 3.1cqw; line-height: 1.12; {{ $dragStyle('inst_name') }}">
                         {{ $institutionName }}
                     </h1>
-                    <span class="text-[9px] sm:text-xs font-cinzel font-bold {{ $theme['tagline_color'] }} tracking-[0.25em] uppercase block mt-0.5">
+                    <span class="font-cinzel font-bold {{ $theme['tagline_color'] }} tracking-[0.25em] uppercase block" {!! $dragAttrs('tagline') !!} style="font-size: 1.1cqw; margin-top: 0.25cqw; {{ $dragStyle('tagline') }}">
                         {{ $tagline }}
                     </span>
-                    <p class="text-[9px] sm:text-[10px] text-gray-500 mt-0.5 uppercase tracking-wider">
+                    <p class="text-gray-500 uppercase tracking-wider m-0" {!! $dragAttrs('campus') !!} style="font-size: 0.92cqw; margin-top: 0.15cqw; {{ $dragStyle('campus') }}">
                         {{ $campusAddress }}
                     </p>
                 </div>
 
                 <!-- Title of Honor & Recipient -->
-                <div class="text-center my-2 sm:my-4 print-honor-block">
-                    <span class="text-[11px] sm:text-xs {{ $theme['title_color'] }} uppercase tracking-[0.3em] block mb-0.5 font-bold"
-                          style="font-family: {!! $titleFontCss !!};">
+                <div class="text-center print-honor-block" style="margin: 0.4cqw 0;">
+                    <span class="{{ $theme['title_color'] }} uppercase tracking-[0.26em] block font-extrabold"
+                          {!! $dragAttrs('title') !!}
+                          style="font-family: {!! $titleFontCss !!}; font-size: 2.3cqw; margin-bottom: 0.2cqw; {{ $dragStyle('title') }}">
                         {{ $certTitle }}
                     </span>
-                    <p class="text-[11px] sm:text-xs text-gray-600 italic" style="font-family: {!! $bodyFontCss !!};">{{ $confermentText }}</p>
+                    <p class="text-gray-600 italic m-0" {!! $dragAttrs('conferment') !!} style="font-family: {!! $bodyFontCss !!}; font-size: 1.32cqw; {{ $dragStyle('conferment') }}">{{ $confermentText }}</p>
                     
                     <!-- Recipient Name -->
-                    <div class="my-2 sm:my-3 py-1 sm:py-1.5 border-b-2 border-dotted {{ $theme['recipient_border'] }} inline-block w-full max-w-[92%] sm:max-w-[82%] px-2">
-                        <h2 class="acs-cert-recipient-name text-2xl sm:text-4xl lg:text-5xl font-black {{ $theme['recipient_color'] }} tracking-tight whitespace-nowrap inline-block"
-                            style="font-family: {!! $recipientFontCss !!}; color: {{ $recipientColor }};">
+                    <div class="border-b-2 border-dotted {{ $theme['recipient_border'] }} inline-block w-full max-w-[82%] px-2" {!! $dragAttrs('recipient') !!} style="margin: 0.6cqw auto; padding: 0.35cqw 1cqw; {{ $dragStyle('recipient') }}">
+                        <h2 class="acs-cert-recipient-name font-black {{ $theme['recipient_color'] }} tracking-tight whitespace-nowrap inline-block m-0"
+                            data-base-cqw="4.4cqw"
+                            style="font-family: {!! $recipientFontCss !!}; color: {{ $recipientColor }}; font-size: 4.4cqw; line-height: 1.1;">
                             {{ $user->name }}
                         </h2>
                     </div>
 
-                    <p class="text-[11px] sm:text-xs text-gray-700 max-w-2xl mx-auto leading-relaxed mt-1" style="font-family: {!! $bodyFontCss !!};">
+                    <p class="text-gray-700 mx-auto leading-relaxed m-0" {!! $dragAttrs('body') !!} style="font-family: {!! $bodyFontCss !!}; font-size: 1.38cqw; line-height: 1.42; max-width: 66cqw; margin-top: 0.4cqw; {{ $dragStyle('body') }}">
                         {{ $completionText }}
                     </p>
 
                     <!-- Course Title -->
-                    <h3 class="text-lg sm:text-2xl font-bold {{ $theme['course_color'] }} mt-2 uppercase tracking-wide"
-                        style="font-family: {!! $courseFontCss !!};">
+                    <h3 class="font-bold {{ $theme['course_color'] }} uppercase tracking-wide m-0"
+                        {!! $dragAttrs('course') !!}
+                        style="font-family: {!! $courseFontCss !!}; font-size: 2.65cqw; line-height: 1.15; margin-top: 0.7cqw; {{ $dragStyle('course') }}">
                         {{ $course->title }}
                     </h3>
 
                     {{-- Batch only shown when explicitly enabled by admin --}}
                     @if(!empty($course->batch) && $course->show_batch)
-                        <p class="text-[10px] sm:text-xs font-cinzel font-bold {{ $theme['inst_color'] }} mt-1 tracking-wider uppercase">
+                        <p class="font-cinzel font-bold {{ $theme['inst_color'] }} tracking-wider uppercase m-0" {!! $dragAttrs('batch') !!} style="font-size: 1.25cqw; margin-top: 0.45cqw; {{ $dragStyle('batch') }}">
                             Cohort Intake: {{ $course->batch }}
                         </p>
                     @endif
 
-                    <p class="text-[10px] sm:text-xs text-gray-500 mt-1">
+                    <p class="text-gray-500 m-0" {!! $dragAttrs('endorsement') !!} style="font-size: 1.18cqw; margin-top: 0.35cqw; {{ $dragStyle('endorsement') }}">
                         {{ $facultyEndorsement }}
                     </p>
                 </div>
 
                 <!-- Footer Meta & Signatures -->
                 @if($showSecondary && !empty($secondarySignatoryName))
-                    <!-- Dual Signature Layout: 4 Columns -->
-                    <div class="mt-4 sm:mt-8 pt-3 sm:pt-6 border-t {{ $theme['divider'] }} grid grid-cols-4 items-end text-center print-footer-grid">
+                    <!-- Dual Signature Layout: 4 Columns in One Row -->
+                    <div class="border-t {{ $theme['divider'] }} items-end text-center print-footer-grid"
+                         style="display: grid; grid-template-columns: 23% 29% 18% 30%; align-items: end; gap: 0.5%; margin-top: 0.8cqw; padding-top: 1.0cqw;">
                         
                         <!-- Col 1: Verification QR + Date & Security Serial -->
-                        <div class="text-left space-y-0.5 sm:space-y-1">
+                        <div class="text-left" style="padding-left: 1.2cqw;">
                             @if($showQrCode)
-                                <a href="{{ $verifyUrl }}" target="_blank" title="Verify Credential: {{ $certificate->certificate_number }}" class="inline-block bg-white p-1.5 rounded-xs shadow-xs border border-slate-200 mb-1 hover:scale-105 transition-transform w-14 h-14 sm:w-16 sm:h-16">
-                                    {!! \App\Support\QrCodeGenerator::svg($verifyUrl, '#111827', '#ffffff', 1) !!}
+                                <a href="{{ $verifyUrl }}" target="_blank" title="Verify Credential: {{ $certificate->certificate_number }}" {!! $dragAttrs('qr') !!} class="inline-block bg-white rounded-xs shadow-xs border border-slate-200 hover:scale-105 transition-transform" style="width: 6.8cqw; height: 6.8cqw; padding: 0.35cqw; margin-bottom: 0.4cqw; {{ $dragStyle('qr') }}">
+                                    {!! \App\Support\QrCodeGenerator::svg($verifyUrl, '#111827', '#ffffff', 0) !!}
                                 </a>
                             @endif
-                            @if(!empty($course->batch) && $course->show_batch)
-                                <span class="text-[9px] sm:text-[10px] font-mono text-emerald-700 font-bold block">Batch: {{ $course->batch }}</span>
-                            @endif
-                            <span class="text-[9px] sm:text-[10px] font-mono text-gray-500 block">Issue Date: {{ \Carbon\Carbon::parse($certificate->issue_date)->format('F d, Y') }}</span>
-                            <span class="text-[9px] sm:text-[10px] font-mono {{ $theme['inst_color'] }} font-bold block">Serial: {{ $certificate->certificate_number }}</span>
-                            <span class="text-[8px] font-mono text-gray-400 block truncate max-w-[140px] sm:max-w-[180px]" title="{{ $certificate->verification_hash }}">
-                                Hash: {{ substr($certificate->verification_hash, 0, 16) }}...
-                            </span>
+                            <div {!! $dragAttrs('meta') !!} style="{{ $dragStyle('meta') }}">
+                                @if(!empty($course->batch) && $course->show_batch)
+                                    <span class="font-mono text-emerald-700 font-bold block" style="font-size: 0.95cqw; line-height: 1.3;">Batch: {{ $course->batch }}</span>
+                                @endif
+                                <span class="font-mono text-gray-500 block" style="font-size: 0.95cqw; line-height: 1.3;">Issue Date: {{ \Carbon\Carbon::parse($certificate->issue_date)->format('F d, Y') }}</span>
+                                <span class="font-mono {{ $theme['inst_color'] }} font-bold block" style="font-size: 0.95cqw; line-height: 1.3;">Serial: {{ $certificate->certificate_number }}</span>
+                            </div>
                         </div>
 
                         <!-- Col 2: Secondary Signatory (Faculty Chair / Lead Trainer) -->
-                        <div class="text-center px-1">
-                            <div class="inline-block border-b border-gray-700 pb-0.5 px-2 sm:px-3 text-center">
-                                <span class="font-script text-lg sm:text-xl lg:text-2xl {{ $theme['sig_color'] }} block">
+                        <div class="text-center" {!! $dragAttrs('sig_secondary') !!} style="padding: 0 0.5cqw; {{ $dragStyle('sig_secondary') }}">
+                            <div class="inline-flex items-end justify-center border-b border-gray-800 w-full mx-auto overflow-hidden" style="max-width: 22cqw; padding: 0 0.8cqw 0.35cqw;">
+                                @if($signatureMode === 'upload')
+                                    <img src="{{ $trainerSigSrc }}" alt="{{ $secondarySignatoryName }} Signature" class="w-auto object-contain mx-auto" style="height: 5.2cqw; max-width: 20cqw;">
+                                @else
+                                    <span class="acs-cert-sig-name font-script {{ $theme['sig_color'] }} whitespace-nowrap inline-block max-w-full" style="font-size: 3.1cqw; line-height: 1.05;">
+                                        {{ $secondarySignatoryName }}
+                                    </span>
+                                @endif
+                            </div>
+                            @if($signatureMode !== 'upload')
+                                <span class="font-extrabold {{ $theme['inst_color'] }} uppercase tracking-wider block" style="font-size: 1.1cqw; margin-top: 0.35cqw;">
                                     {{ $secondarySignatoryName }}
                                 </span>
-                            </div>
-                            <span class="text-[9px] sm:text-[10px] font-bold {{ $theme['inst_color'] }} uppercase tracking-wider block mt-0.5">
-                                {{ $secondarySignatoryName }}
-                            </span>
-                            <span class="text-[7px] sm:text-[8px] text-gray-500 uppercase block truncate">
+                            @endif
+                            <span class="font-semibold text-gray-500 uppercase block truncate" style="font-size: {{ $signatureMode === 'upload' ? '0.95cqw' : '0.85cqw' }}; margin-top: {{ $signatureMode === 'upload' ? '0.45cqw' : '0' }};">
                                 {{ $secondarySignatoryTitle }}
                             </span>
                         </div>
 
-                        <!-- Col 3: Official Seal Simulation -->
-                        <div class="flex flex-col items-center justify-center">
+                        <!-- Col 3: Official Gold Seal with Red Ribbon -->
+                        <div class="flex flex-col items-center justify-center self-center" {!! $dragAttrs('seal') !!} style="padding-bottom: 0.3cqw; {{ $dragStyle('seal') }}">
                             @if($showSeal)
-                                <div class="print-seal w-16 h-16 sm:w-20 sm:h-20 lg:w-22 lg:h-22 rounded-full border-4 {{ $theme['seal_border'] }} bg-gradient-to-tr {{ $theme['seal_bg'] }} p-1 shadow-lg flex items-center justify-center text-center">
-                                    <div class="w-full h-full rounded-full border border-dashed {{ $theme['seal_inner_border'] }} flex flex-col items-center justify-center {{ $theme['seal_text_color'] }}">
-                                        @if($showSealLogo)
-                                            <img src="{{ $certSealLogo }}" alt="ACS Seal Logo" class="w-6 h-6 sm:w-8 sm:h-8 rounded-full object-contain mb-0.5" onerror="this.onerror=null;this.src='{{ $defaultGoldLogo }}';">
-                                        @else
-                                            <i class="fas {{ $theme['seal_icon'] }} text-xs sm:text-base"></i>
-                                        @endif
-                                        @if($showSealText)
-                                            <span class="text-[7px] sm:text-[8px] font-cinzel font-black tracking-tighter uppercase mt-0.5">{{ $sealLine1 }}</span>
-                                            <span class="text-[6px] sm:text-[7px] font-cinzel tracking-wider">{{ $sealLine2 }}</span>
-                                        @endif
-                                    </div>
+                                <div class="print-seal relative mx-auto" style="width: 7.8cqw;">
+                                    <img src="{{ asset('images/cert-official/gold-seal.png') }}"
+                                         alt="Official ACS Seal"
+                                         class="w-full h-auto object-contain block">
+                                    @if($showSealText)
+                                        <svg viewBox="0 0 200 200"
+                                             style="position: absolute; left: 50%; top: 37.5%; transform: translate(-50%, -50%); width: 82%; height: auto; pointer-events: none;">
+                                            <defs>
+                                                <path id="acsLandSealTop1" d="M 38,100 A 62,62 0 1,1 162,100" />
+                                                <path id="acsLandSealBot1" d="M 30,100 A 70,70 0 0,0 170,100" />
+                                            </defs>
+                                            <text fill="#5c3d0e" font-size="{{ $sealFontSize }}" font-weight="800" letter-spacing="1.6" font-family="Cinzel, serif">
+                                                <textPath href="#acsLandSealTop1" startOffset="50%" text-anchor="middle">{{ strtoupper($sealLine1) }}</textPath>
+                                            </text>
+                                            <text fill="#5c3d0e" font-size="{{ max(7, round($sealFontSize * 0.88, 1)) }}" font-weight="800" letter-spacing="1.8" font-family="Cinzel, serif">
+                                                <textPath href="#acsLandSealBot1" startOffset="50%" text-anchor="middle">{{ strtoupper($sealLine2) }}</textPath>
+                                            </text>
+                                        </svg>
+                                    @endif
+                                    @if($showSealLogo)
+                                        <img src="{{ $certSealLogo }}"
+                                             alt="ACS Seal Logo"
+                                             onerror="this.onerror=null;this.src='{{ $defaultGoldLogo }}';"
+                                             style="position: absolute; left: 50%; top: 37.5%; transform: translate(-50%, -50%); width: 42%; height: 42%; object-fit: contain; border-radius: 9999px; pointer-events: none;">
+                                    @endif
                                 </div>
                             @endif
                             <span class="sr-only">{{ $sealLine1 }} {{ $sealLine2 }}</span>
                         </div>
 
                         <!-- Col 4: Primary Signatory (Academic Director) -->
-                        <div class="text-right">
-                            <div class="inline-block border-b border-gray-700 pb-0.5 px-2 sm:px-4 text-center">
-                                <span class="font-script text-lg sm:text-2xl lg:text-3xl {{ $theme['sig_color'] }} block">
+                        <div class="text-center" {!! $dragAttrs('sig_primary') !!} style="padding: 0 0.5cqw; {{ $dragStyle('sig_primary') }}">
+                            <div class="inline-flex items-end justify-center border-b border-gray-800 w-full mx-auto overflow-hidden" style="max-width: 22cqw; padding: 0 0.8cqw 0.35cqw;">
+                                @if($signatureMode === 'upload')
+                                    <img src="{{ $governingSigSrc }}" alt="{{ $primarySignatoryName }} Signature" class="w-auto object-contain mx-auto" style="height: 5.2cqw; max-width: 20cqw;">
+                                @else
+                                    <span class="acs-cert-sig-name font-script {{ $theme['sig_color'] }} whitespace-nowrap inline-block max-w-full" style="font-size: 3.1cqw; line-height: 1.05;">
+                                        {{ $primarySignatoryName }}
+                                    </span>
+                                @endif
+                            </div>
+                            @if($signatureMode !== 'upload')
+                                <span class="font-extrabold {{ $theme['inst_color'] }} uppercase tracking-wider block" style="font-size: 1.1cqw; margin-top: 0.35cqw;">
                                     {{ $primarySignatoryName }}
                                 </span>
-                            </div>
-                            <span class="text-[9px] sm:text-[10px] font-bold {{ $theme['inst_color'] }} uppercase tracking-wider block mt-0.5">
-                                {{ $primarySignatoryName }}
-                            </span>
-                            <span class="text-[8px] sm:text-[9px] text-gray-500 uppercase block">
+                            @endif
+                            <span class="font-semibold text-gray-500 uppercase block truncate" style="font-size: {{ $signatureMode === 'upload' ? '0.95cqw' : '0.85cqw' }}; margin-top: {{ $signatureMode === 'upload' ? '0.45cqw' : '0' }};">
                                 {{ $primarySignatoryBoard }}
                             </span>
                         </div>
 
                     </div>
                 @else
-                    <!-- Single Signature Layout: 3 Columns -->
-                    <div class="mt-4 sm:mt-8 pt-3 sm:pt-6 border-t {{ $theme['divider'] }} grid grid-cols-3 items-end text-center print-footer-grid">
+                    <!-- Single Signature Layout: 3 Columns in One Row -->
+                    <div class="border-t {{ $theme['divider'] }} items-end text-center print-footer-grid"
+                         style="display: grid; grid-template-columns: 33% 34% 33%; align-items: end; margin-top: 0.8cqw; padding-top: 1.0cqw;">
                         
                         <!-- Left: Verification QR + Date & Security Serial -->
-                        <div class="text-left space-y-0.5 sm:space-y-1">
+                        <div class="text-left" style="padding-left: 1.2cqw;">
                             @if($showQrCode)
-                                <a href="{{ $verifyUrl }}" target="_blank" title="Verify Credential: {{ $certificate->certificate_number }}" class="inline-block bg-white p-1.5 rounded-xs shadow-xs border border-slate-200 mb-1 hover:scale-105 transition-transform w-14 h-14 sm:w-16 sm:h-16">
-                                    {!! \App\Support\QrCodeGenerator::svg($verifyUrl, '#111827', '#ffffff', 1) !!}
+                                <a href="{{ $verifyUrl }}" target="_blank" title="Verify Credential: {{ $certificate->certificate_number }}" {!! $dragAttrs('qr') !!} class="inline-block bg-white rounded-xs shadow-xs border border-slate-200 hover:scale-105 transition-transform" style="width: 6.8cqw; height: 6.8cqw; padding: 0.35cqw; margin-bottom: 0.4cqw; {{ $dragStyle('qr') }}">
+                                    {!! \App\Support\QrCodeGenerator::svg($verifyUrl, '#111827', '#ffffff', 0) !!}
                                 </a>
                             @endif
-                            @if(!empty($course->batch) && $course->show_batch)
-                                <span class="text-[9px] sm:text-[10px] font-mono text-emerald-700 font-bold block">Batch: {{ $course->batch }}</span>
-                            @endif
-                            <span class="text-[9px] sm:text-[10px] font-mono text-gray-500 block">Issue Date: {{ \Carbon\Carbon::parse($certificate->issue_date)->format('F d, Y') }}</span>
-                            <span class="text-[9px] sm:text-[10px] font-mono {{ $theme['inst_color'] }} font-bold block">Serial: {{ $certificate->certificate_number }}</span>
-                            <span class="text-[8px] font-mono text-gray-400 block truncate max-w-[180px] sm:max-w-[200px]" title="{{ $certificate->verification_hash }}">
-                                Hash: {{ substr($certificate->verification_hash, 0, 16) }}...
-                            </span>
+                            <div {!! $dragAttrs('meta') !!} style="{{ $dragStyle('meta') }}">
+                                @if(!empty($course->batch) && $course->show_batch)
+                                    <span class="font-mono text-emerald-700 font-bold block" style="font-size: 0.95cqw; line-height: 1.3;">Batch: {{ $course->batch }}</span>
+                                @endif
+                                <span class="font-mono text-gray-500 block" style="font-size: 0.95cqw; line-height: 1.3;">Issue Date: {{ \Carbon\Carbon::parse($certificate->issue_date)->format('F d, Y') }}</span>
+                                <span class="font-mono {{ $theme['inst_color'] }} font-bold block" style="font-size: 0.95cqw; line-height: 1.3;">Serial: {{ $certificate->certificate_number }}</span>
+                            </div>
                         </div>
 
-                        <!-- Center: Official Seal Simulation -->
-                        <div class="flex flex-col items-center justify-center">
+                        <!-- Center: Official Gold Seal with Red Ribbon -->
+                        <div class="flex flex-col items-center justify-center self-center" {!! $dragAttrs('seal') !!} style="padding-bottom: 0.3cqw; {{ $dragStyle('seal') }}">
                             @if($showSeal)
-                                <div class="print-seal w-16 h-16 sm:w-20 sm:h-20 lg:w-22 lg:h-22 rounded-full border-4 {{ $theme['seal_border'] }} bg-gradient-to-tr {{ $theme['seal_bg'] }} p-1 shadow-lg flex items-center justify-center text-center">
-                                    <div class="w-full h-full rounded-full border border-dashed {{ $theme['seal_inner_border'] }} flex flex-col items-center justify-center {{ $theme['seal_text_color'] }}">
-                                        @if($showSealLogo)
-                                            <img src="{{ $certSealLogo }}" alt="ACS Seal Logo" class="w-6 h-6 sm:w-8 sm:h-8 rounded-full object-contain mb-0.5" onerror="this.onerror=null;this.src='{{ $defaultGoldLogo }}';">
-                                        @else
-                                            <i class="fas {{ $theme['seal_icon'] }} text-sm sm:text-lg"></i>
-                                        @endif
-                                        @if($showSealText)
-                                            <span class="text-[7px] sm:text-[8px] font-cinzel font-black tracking-tighter uppercase mt-0.5">{{ $sealLine1 }}</span>
-                                            <span class="text-[6px] sm:text-[7px] font-cinzel tracking-wider">{{ $sealLine2 }}</span>
-                                        @endif
-                                    </div>
+                                <div class="print-seal relative mx-auto" style="width: 7.8cqw;">
+                                    <img src="{{ asset('images/cert-official/gold-seal.png') }}"
+                                         alt="Official ACS Seal"
+                                         class="w-full h-auto object-contain block">
+                                    @if($showSealText)
+                                        <svg viewBox="0 0 200 200"
+                                             style="position: absolute; left: 50%; top: 37.5%; transform: translate(-50%, -50%); width: 82%; height: auto; pointer-events: none;">
+                                            <defs>
+                                                <path id="acsLandSealTop2" d="M 38,100 A 62,62 0 1,1 162,100" />
+                                                <path id="acsLandSealBot2" d="M 30,100 A 70,70 0 0,0 170,100" />
+                                            </defs>
+                                            <text fill="#5c3d0e" font-size="{{ $sealFontSize }}" font-weight="800" letter-spacing="1.6" font-family="Cinzel, serif">
+                                                <textPath href="#acsLandSealTop2" startOffset="50%" text-anchor="middle">{{ strtoupper($sealLine1) }}</textPath>
+                                            </text>
+                                            <text fill="#5c3d0e" font-size="{{ max(7, round($sealFontSize * 0.88, 1)) }}" font-weight="800" letter-spacing="1.8" font-family="Cinzel, serif">
+                                                <textPath href="#acsLandSealBot2" startOffset="50%" text-anchor="middle">{{ strtoupper($sealLine2) }}</textPath>
+                                            </text>
+                                        </svg>
+                                    @endif
+                                    @if($showSealLogo)
+                                        <img src="{{ $certSealLogo }}"
+                                             alt="ACS Seal Logo"
+                                             onerror="this.onerror=null;this.src='{{ $defaultGoldLogo }}';"
+                                             style="position: absolute; left: 50%; top: 37.5%; transform: translate(-50%, -50%); width: 42%; height: 42%; object-fit: contain; border-radius: 9999px; pointer-events: none;">
+                                    @endif
                                 </div>
                             @endif
                             <span class="sr-only">{{ $sealLine1 }} {{ $sealLine2 }}</span>
                         </div>
 
                         <!-- Right: Primary Signatory -->
-                        <div class="text-right">
-                            <div class="inline-block border-b border-gray-700 pb-0.5 px-3 sm:px-4 text-center">
-                                <span class="font-script text-xl sm:text-2xl lg:text-3xl {{ $theme['sig_color'] }} block">
+                        <div class="text-center" {!! $dragAttrs('sig_primary') !!} style="padding: 0 0.5cqw; {{ $dragStyle('sig_primary') }}">
+                            <div class="inline-flex items-end justify-center border-b border-gray-800 w-full mx-auto overflow-hidden" style="max-width: 22cqw; padding: 0 0.8cqw 0.35cqw;">
+                                @if($signatureMode === 'upload')
+                                    <img src="{{ $governingSigSrc }}" alt="{{ $primarySignatoryName }} Signature" class="w-auto object-contain mx-auto" style="height: 5.2cqw; max-width: 20cqw;">
+                                @else
+                                    <span class="acs-cert-sig-name font-script {{ $theme['sig_color'] }} whitespace-nowrap inline-block max-w-full" style="font-size: 3.1cqw; line-height: 1.05;">
+                                        {{ $primarySignatoryName }}
+                                    </span>
+                                @endif
+                            </div>
+                            @if($signatureMode !== 'upload')
+                                <span class="font-extrabold {{ $theme['inst_color'] }} uppercase tracking-wider block" style="font-size: 1.1cqw; margin-top: 0.35cqw;">
                                     {{ $primarySignatoryName }}
                                 </span>
-                            </div>
-                            <span class="text-[9px] sm:text-[10px] font-bold {{ $theme['inst_color'] }} uppercase tracking-wider block mt-0.5">
-                                {{ $primarySignatoryName }}
-                            </span>
-                            <span class="text-[8px] sm:text-[9px] text-gray-500 uppercase block">
+                            @endif
+                            <span class="font-semibold text-gray-500 uppercase block truncate" style="font-size: {{ $signatureMode === 'upload' ? '0.95cqw' : '0.85cqw' }}; margin-top: {{ $signatureMode === 'upload' ? '0.45cqw' : '0' }};">
                                 {{ $primarySignatoryBoard }}
                             </span>
                         </div>
@@ -885,10 +1028,11 @@
                 @endif
 
                 <!-- Bottom QR Verification Link Hint -->
-                <div class="mt-3 sm:mt-5 text-center text-[8px] sm:text-[9px] text-gray-400 print-qr-note">
+                <div class="text-center text-gray-400 print-qr-note" style="font-size: 0.85cqw; margin-top: 0.8cqw;">
                     Online Registry Verification: <a href="{{ route('certificate.verify', $certificate->certificate_number) }}" class="underline text-gray-600 hover:text-[#c30102]">{{ url('/verify-certificate/' . $certificate->certificate_number) }}</a>
                 </div>
 
+                </div><!-- /.relative.z-10 -->
             </div>
 
         </div>
@@ -896,8 +1040,8 @@
 
     <script>
         (function () {
-            function fitCertRecipientNames() {
-                document.querySelectorAll('.acs-cert-recipient-name').forEach(function (el) {
+            function fitSingleLineText(selector, minPx) {
+                document.querySelectorAll(selector).forEach(function (el) {
                     var parent = el.parentElement;
                     if (!parent) return;
 
@@ -916,9 +1060,9 @@
 
                     var currentPx = parseFloat(window.getComputedStyle(el).fontSize) || 24;
                     var guard = 0;
-                    while (el.scrollWidth > maxWidth && currentPx > 12 && guard < 40) {
+                    while (el.scrollWidth > maxWidth && currentPx > minPx && guard < 40) {
                         var ratio = maxWidth / el.scrollWidth;
-                        var nextPx = Math.max(12, Math.floor(currentPx * ratio * 10) / 10);
+                        var nextPx = Math.max(minPx, Math.floor(currentPx * ratio * 10) / 10);
                         if (nextPx >= currentPx) {
                             nextPx = currentPx - 1;
                         }
@@ -927,6 +1071,11 @@
                         guard++;
                     }
                 });
+            }
+
+            function fitCertRecipientNames() {
+                fitSingleLineText('.acs-cert-recipient-name', 12);
+                fitSingleLineText('.acs-cert-sig-name', 10);
             }
 
             if (document.readyState === 'loading') {
@@ -940,6 +1089,266 @@
             if (document.fonts && document.fonts.ready) {
                 document.fonts.ready.then(fitCertRecipientNames);
             }
+
+            @if($isAdminViewer)
+            // Admin Drag-and-Drop & Resize Layout Editor
+            var editBtn = document.getElementById('acsEditLayoutBtn');
+            var saveBtn = document.getElementById('acsSaveLayoutBtn');
+            var resetBtn = document.getElementById('acsResetLayoutBtn');
+            var sizeControls = document.getElementById('acsSizeControls');
+            var selectedLabel = document.getElementById('acsSelectedLabel');
+            var scaleValueEl = document.getElementById('acsScaleValue');
+            var scaleDownBtn = document.getElementById('acsScaleDown');
+            var scaleUpBtn = document.getElementById('acsScaleUp');
+            var scaleResetBtn = document.getElementById('acsScaleReset');
+            var certWrapper = document.querySelector('.certificate-wrapper');
+            if (editBtn && certWrapper) {
+                var editActive = false;
+                var activeDrag = null;
+                var activeResize = null;
+                var selectedEl = null;
+
+                var snapGuideV = document.createElement('div');
+                snapGuideV.className = 'acs-snap-guide-v';
+                certWrapper.appendChild(snapGuideV);
+
+                function clearResizeHandles(el) {
+                    if (!el) return;
+                    el.querySelectorAll('.acs-resize-handle').forEach(function (h) { h.remove(); });
+                }
+
+                function attachResizeHandles(el) {
+                    clearResizeHandles(el);
+                    ['nw', 'ne', 'sw', 'se'].forEach(function (corner) {
+                        var h = document.createElement('span');
+                        h.className = 'acs-resize-handle';
+                        h.setAttribute('data-corner', corner);
+                        el.appendChild(h);
+                    });
+                }
+
+                function applyTransform(el, dx, dy, sc) {
+                    if (typeof sc === 'undefined') {
+                        sc = parseFloat(el.getAttribute('data-scale') || '1') || 1;
+                    }
+                    el.setAttribute('data-dx', dx.toFixed(2));
+                    el.setAttribute('data-dy', dy.toFixed(2));
+                    el.setAttribute('data-scale', sc.toFixed(2));
+                    var parts = [];
+                    if (Math.abs(dx) >= 0.01 || Math.abs(dy) >= 0.01) {
+                        parts.push('translate(' + dx.toFixed(2) + 'cqw, ' + dy.toFixed(2) + 'cqw)');
+                    }
+                    if (Math.abs(sc - 1) >= 0.01) {
+                        parts.push('scale(' + sc.toFixed(2) + ')');
+                    }
+                    el.style.transform = parts.join(' ');
+                }
+
+                function selectElement(el) {
+                    if (selectedEl && selectedEl !== el) {
+                        selectedEl.classList.remove('acs-drag-selected');
+                        clearResizeHandles(selectedEl);
+                    }
+                    selectedEl = el;
+                    if (!el) {
+                        if (selectedLabel) selectedLabel.textContent = 'Select item';
+                        if (scaleValueEl) scaleValueEl.textContent = '100%';
+                        return;
+                    }
+                    el.classList.add('acs-drag-selected');
+                    attachResizeHandles(el);
+                    var key = el.getAttribute('data-drag-key') || 'item';
+                    var sc = parseFloat(el.getAttribute('data-scale') || '1') || 1;
+                    if (selectedLabel) selectedLabel.textContent = key.replace(/_/g, ' ');
+                    if (scaleValueEl) scaleValueEl.textContent = Math.round(sc * 100) + '%';
+                }
+
+                function collectOffsets() {
+                    var offsets = {};
+                    certWrapper.querySelectorAll('[data-drag-key]').forEach(function (el) {
+                        var key = el.getAttribute('data-drag-key');
+                        var dx = parseFloat(el.getAttribute('data-dx') || '0') || 0;
+                        var dy = parseFloat(el.getAttribute('data-dy') || '0') || 0;
+                        var sc = parseFloat(el.getAttribute('data-scale') || '1') || 1;
+                        if (Math.abs(dx) >= 0.01 || Math.abs(dy) >= 0.01 || Math.abs(sc - 1) >= 0.01) {
+                            offsets[key] = {
+                                x: Number(dx.toFixed(2)),
+                                y: Number(dy.toFixed(2)),
+                                s: Number(sc.toFixed(2)),
+                            };
+                        }
+                    });
+                    return offsets;
+                }
+
+                async function persistOffsets(offsets) {
+                    var res = await fetch(@json(route('admin.certificates.layout.save')), {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': @json(csrf_token()),
+                        },
+                        body: JSON.stringify({
+                            template: @json($template),
+                            offsets: offsets,
+                        }),
+                    });
+                    if (!res.ok) throw new Error('Save failed');
+                    return res.json();
+                }
+
+                editBtn.addEventListener('click', function () {
+                    editActive = !editActive;
+                    certWrapper.classList.toggle('acs-edit-mode', editActive);
+                    if (saveBtn) saveBtn.classList.toggle('hidden', !editActive);
+                    if (resetBtn) resetBtn.classList.toggle('hidden', !editActive);
+                    if (sizeControls) {
+                        sizeControls.classList.toggle('hidden', !editActive);
+                        sizeControls.classList.toggle('flex', editActive);
+                    }
+                    if (!editActive) selectElement(null);
+                    editBtn.innerHTML = editActive
+                        ? '<i class="fas fa-times"></i> <span>Done Editing</span>'
+                        : '<i class="fas fa-arrows-alt"></i> <span>Edit Layout</span>';
+                });
+
+                function nudgeScale(delta, resetToOne) {
+                    if (!selectedEl) return;
+                    var dx = parseFloat(selectedEl.getAttribute('data-dx') || '0') || 0;
+                    var dy = parseFloat(selectedEl.getAttribute('data-dy') || '0') || 0;
+                    var sc = resetToOne ? 1 : ((parseFloat(selectedEl.getAttribute('data-scale') || '1') || 1) + delta);
+                    sc = Math.max(0.5, Math.min(2.0, sc));
+                    applyTransform(selectedEl, dx, dy, sc);
+                    if (scaleValueEl) scaleValueEl.textContent = Math.round(sc * 100) + '%';
+                }
+                if (scaleDownBtn) scaleDownBtn.addEventListener('click', function () { nudgeScale(-0.05, false); });
+                if (scaleUpBtn) scaleUpBtn.addEventListener('click', function () { nudgeScale(0.05, false); });
+                if (scaleResetBtn) scaleResetBtn.addEventListener('click', function () { nudgeScale(0, true); });
+
+                certWrapper.addEventListener('pointerdown', function (e) {
+                    if (!editActive) return;
+                    var handle = e.target.closest('.acs-resize-handle');
+                    if (handle && selectedEl) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        var elRect = selectedEl.getBoundingClientRect();
+                        activeResize = {
+                            el: selectedEl,
+                            corner: handle.getAttribute('data-corner'),
+                            startX: e.clientX,
+                            startY: e.clientY,
+                            initDx: parseFloat(selectedEl.getAttribute('data-dx') || '0') || 0,
+                            initDy: parseFloat(selectedEl.getAttribute('data-dy') || '0') || 0,
+                            initSc: parseFloat(selectedEl.getAttribute('data-scale') || '1') || 1,
+                            baseDim: Math.max(elRect.width, 60),
+                        };
+                        return;
+                    }
+                    var target = e.target.closest('[data-drag-key]');
+                    if (!target || !certWrapper.contains(target)) {
+                        selectElement(null);
+                        return;
+                    }
+                    e.preventDefault();
+                    selectElement(target);
+                    var rect = certWrapper.getBoundingClientRect();
+                    activeDrag = {
+                        el: target,
+                        startX: e.clientX,
+                        startY: e.clientY,
+                        initDx: parseFloat(target.getAttribute('data-dx') || '0') || 0,
+                        initDy: parseFloat(target.getAttribute('data-dy') || '0') || 0,
+                        initSc: parseFloat(target.getAttribute('data-scale') || '1') || 1,
+                        cqwPx: Math.max(rect.width / 100, 1),
+                    };
+                    if (target.setPointerCapture) {
+                        try { target.setPointerCapture(e.pointerId); } catch (err) {}
+                    }
+                });
+
+                window.addEventListener('pointermove', function (e) {
+                    if (activeResize) {
+                        var signX = (activeResize.corner === 'ne' || activeResize.corner === 'se') ? 1 : -1;
+                        var deltaPx = (e.clientX - activeResize.startX) * signX;
+                        var nextSc = Math.max(0.5, Math.min(2.0, activeResize.initSc + (deltaPx / activeResize.baseDim)));
+                        applyTransform(activeResize.el, activeResize.initDx, activeResize.initDy, nextSc);
+                        if (scaleValueEl) scaleValueEl.textContent = Math.round(nextSc * 100) + '%';
+                        return;
+                    }
+                    if (!activeDrag) return;
+                    var dx = activeDrag.initDx + (e.clientX - activeDrag.startX) / activeDrag.cqwPx;
+                    var dy = activeDrag.initDy + (e.clientY - activeDrag.startY) / activeDrag.cqwPx;
+                    if (Math.abs(dx) < 0.6) {
+                        dx = 0;
+                        snapGuideV.style.display = 'block';
+                    } else {
+                        snapGuideV.style.display = 'none';
+                    }
+                    dx = Math.max(-60, Math.min(60, dx));
+                    dy = Math.max(-60, Math.min(60, dy));
+                    applyTransform(activeDrag.el, dx, dy, activeDrag.initSc);
+                });
+
+                window.addEventListener('pointerup', function () {
+                    activeDrag = null;
+                    activeResize = null;
+                    snapGuideV.style.display = 'none';
+                });
+
+                window.addEventListener('keydown', function (e) {
+                    if (!editActive || !selectedEl) return;
+                    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+                    e.preventDefault();
+                    var step = e.shiftKey ? 2 : 0.25;
+                    var dx = parseFloat(selectedEl.getAttribute('data-dx') || '0') || 0;
+                    var dy = parseFloat(selectedEl.getAttribute('data-dy') || '0') || 0;
+                    var sc = parseFloat(selectedEl.getAttribute('data-scale') || '1') || 1;
+                    if (e.key === 'ArrowLeft') dx -= step;
+                    if (e.key === 'ArrowRight') dx += step;
+                    if (e.key === 'ArrowUp') dy -= step;
+                    if (e.key === 'ArrowDown') dy += step;
+                    dx = Math.max(-60, Math.min(60, dx));
+                    dy = Math.max(-60, Math.min(60, dy));
+                    applyTransform(selectedEl, dx, dy, sc);
+                });
+
+                if (saveBtn) {
+                    saveBtn.addEventListener('click', async function () {
+                        var prevHtml = saveBtn.innerHTML;
+                        saveBtn.disabled = true;
+                        saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> <span>Saving...</span>';
+                        try {
+                            await persistOffsets(collectOffsets());
+                            saveBtn.innerHTML = '<i class="fas fa-check"></i> <span>Saved!</span>';
+                            setTimeout(function () {
+                                saveBtn.innerHTML = prevHtml;
+                                saveBtn.disabled = false;
+                            }, 1400);
+                        } catch (err) {
+                            saveBtn.innerHTML = '<i class="fas fa-exclamation-triangle"></i> <span>Error</span>';
+                            alert('Layout could not be saved. If you just uploaded new files to production, please visit /admin/clear-cache and try again.');
+                            setTimeout(function () {
+                                saveBtn.innerHTML = prevHtml;
+                                saveBtn.disabled = false;
+                            }, 1600);
+                        }
+                    });
+                }
+
+                if (resetBtn) {
+                    resetBtn.addEventListener('click', async function () {
+                        certWrapper.querySelectorAll('[data-drag-key]').forEach(function (el) {
+                            applyTransform(el, 0, 0, 1);
+                        });
+                        if (selectedEl) selectElement(selectedEl);
+                        try {
+                            await persistOffsets({});
+                        } catch (err) {}
+                    });
+                }
+            }
+            @endif
         })();
     </script>
 </body>

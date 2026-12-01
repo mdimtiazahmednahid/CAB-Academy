@@ -100,6 +100,15 @@
                     </button>
                 @endif
             </form>
+
+            <!-- Explicit Issue & Notify All Students Button (No Course Completion Required) -->
+            <form method="POST" action="{{ route('admin.courses.certificates.issue_all', $course) }}" class="inline-block" onsubmit="return confirm('Issue official certificates and send notifications (in-app + email) to ALL enrolled & verified students of this course without requiring course completion?');">
+                @csrf
+                <button type="submit" title="Issue certificates & send notifications to all enrolled/verified students (no completion required)" class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-full text-xs font-bold inline-flex items-center gap-1 transition-all cursor-pointer">
+                    <i class="fas fa-paper-plane text-indigo-600 text-[10px]"></i>
+                    <span>Issue &amp; Notify All</span>
+                </button>
+            </form>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
@@ -1623,10 +1632,21 @@ function courseFormBuilder(config) {
                 <h2 class="text-sm font-extrabold text-[#063b96]">Enrolled Students</h2>
                 <span class="px-2.5 py-0.5 bg-blue-50 text-blue-700 rounded-full text-[11px] font-bold">{{ $course->students->count() }} Total</span>
             </div>
-            <button type="button" class="text-xs font-bold text-slate-500 hover:text-[#063b96] inline-flex items-center gap-1.5">
-                <span x-text="(showStudents || wsTab === 'students') ? 'Collapse' : 'Expand'"></span>
-                <i class="fas text-[10px]" :class="(showStudents || wsTab === 'students') ? 'fa-chevron-up' : 'fa-chevron-down'"></i>
-            </button>
+            <div class="flex items-center gap-2">
+                @if($course->students->count() > 0)
+                    <form method="POST" action="{{ route('admin.courses.certificates.issue_all', $course) }}" class="inline-block" @click.stop onsubmit="return confirm('Issue certificates and send notifications to ALL {{ $course->students->count() }} enrolled student(s) (no completion required)?');">
+                        @csrf
+                        <button type="submit" class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer">
+                            <i class="fas fa-paper-plane text-[10px]"></i>
+                            <span>Issue &amp; Notify All</span>
+                        </button>
+                    </form>
+                @endif
+                <button type="button" class="text-xs font-bold text-slate-500 hover:text-[#063b96] inline-flex items-center gap-1.5">
+                    <span x-text="(showStudents || wsTab === 'students') ? 'Collapse' : 'Expand'"></span>
+                    <i class="fas text-[10px]" :class="(showStudents || wsTab === 'students') ? 'fa-chevron-up' : 'fa-chevron-down'"></i>
+                </button>
+            </div>
         </div>
 
         <div x-show="showStudents || wsTab === 'students'" x-cloak x-transition class="border-t border-slate-100">
